@@ -7,6 +7,16 @@ Use Node.js e PostgreSQL. Instale as dependências com `npm ci` e inicie com
 
 - DATABASE_URL é a conexão PostgreSQL. Use um certificado confiável.
   Se o provedor usar uma CA própria, informe o PEM em DATABASE_CA.
+- DATABASE_SSL controla o TLS do banco: verify (padrão, valida o
+  certificado), no-verify (criptografa sem validar) ou disable.
+- DATABASE_SSL_SERVERNAME é o nome a validar no certificado quando ele
+  não corresponde ao host da URL.
+  O Postgres padrão do Railway gera um certificado autoassinado para
+  "localhost", com uma CA que fica só no volume do banco. Para validar,
+  copie o root.crt do volume para DATABASE_CA e use
+  DATABASE_SSL_SERVERNAME=localhost. Sem esse arquivo, a alternativa é
+  DATABASE_SSL=no-verify pela rede privada do Railway, com o proxy TCP
+  público do banco desativado. Com verify e sem a CA, o servidor não sobe.
 - BOOTSTRAP_ADMIN_PASSWORD é a senha inicial do usuário admin, de 12 a
   256 caracteres. É obrigatória quando ainda não há administrador. Em
   instalações antigas, também permite substituir a senha padrão do admin

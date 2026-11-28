@@ -1365,6 +1365,19 @@ async function verificarToken() {
   }
 }
 
+// 'ok', 'expirada' (401) ou 'offline' (servidor fora do ar, deploy em andamento etc.)
+async function statusSessao() {
+  try {
+    const r = await fetch('/api/me');
+    if (r.status === 401) return 'expirada';
+    if (!r.ok) return 'offline';
+    usuarioLogado = await r.json();
+    return 'ok';
+  } catch (e) {
+    return 'offline';
+  }
+}
+
 // ── WebSocket ─────────────────────────────────────────────────
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -1377,8 +1390,9 @@ function connectWS() {
     document.getElementById('ws-dot').classList.remove('connected');
     document.getElementById('ws-label').textContent = 'reconectando...';
     setTimeout(async () => {
-      if (await verificarToken()) connectWS();
-      else location.reload();
+      // Só volta para o login se a sessão expirou; se o servidor estiver fora, continua tentando.
+      if (await statusSessao() === 'expirada') location.reload();
+      else connectWS();
     }, 3000);
   };
   ws.onerror = () => ws.close();
@@ -2347,7 +2361,7 @@ function renderConferencia() {
           <div>
             <div style="font-size:16px;font-weight:600;">📦 ${htmlTexto(c.produto)}</div>
             <div style="font-size:11px;color:var(--text3);font-family:var(--mono);margin-top:4px;">
-              ${c.arquivo} · ${c.paginas} páginas · ${c.total} etiqueta${c.total===1?'':'s'} lida${c.total===1?'':'s'}
+              ${htmlTexto(c.arquivo)} · ${c.paginas} páginas · ${c.total} etiqueta${c.total===1?'':'s'} lida${c.total===1?'':'s'}
               ${c.paginasSemLeitura ? ` · <span style="color:var(--warn);">${c.paginasSemLeitura} página(s) sem leitura</span>` : ''}
             </div>
           </div>
@@ -2642,7 +2656,7 @@ async function _loteDiagnosticar(avisoFalhas, totalPaginas) {
   if (entrada) {
     const dup = (r.duplicadas || []).map(d => `${d.etiqueta}${d.colaborador_nome ? ' (' + d.colaborador_nome + ')' : ''}`).join(' · ');
     diag.innerHTML = avisoFalhas
-      + `<div style="font-size:12px;color:var(--text2);margin-bottom:9px;">${totalPaginas} páginas · <b style="color:var(--text);">${r.total_lidas}</b> etiquetas lidas · ${htmlTexto(r.marketplace)} · ${r.colaborador}</div>`
+      + `<div style="font-size:12px;color:var(--text2);margin-bottom:9px;">${totalPaginas} páginas · <b style="color:var(--text);">${r.total_lidas}</b> etiquetas lidas · ${htmlTexto(r.marketplace)} · ${htmlTexto(r.colaborador)}</div>`
       + bloco('var(--accent)', 'Vão ser bipadas', (r.novas || []).length, (r.novas || []).join(' · '))
       + bloco('#ffb547', 'Já estavam bipadas — serão puladas', (r.duplicadas || []).length, dup);
     _loteBotao((r.novas || []).length > 0, `Bipar as ${(r.novas || []).length}`);
@@ -3740,7 +3754,7 @@ async function abrirDetalheCarga(id){
           <div style="text-align:right;">
             <div style="font-size:11px;color:var(--text2);font-family:var(--mono);">${aberta.toLocaleDateString('pt-BR')}</div>
             <div style="font-size:13px;font-family:var(--mono);">${aberta.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}${fechada ? ' → ' + fechada.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) + ` <span style="color:var(--accent);">(${duracaoStr})</span>` : ' <span style="color:var(--warn);">(em andamento)</span>'}</div>
-            <div style="font-size:11px;color:var(--text2);font-family:var(--mono);">aberta por ${htmlTexto(c.aberta_por)}${c.fechada_por ? ' · finalizada por ' + c.fechada_por : ''}</div>
+            <div style="font-size:11px;color:var(--text2);font-family:var(--mono);">aberta por ${htmlTexto(c.aberta_por)}${c.fechada_por ? ' · finalizada por ' + htmlTexto(c.fechada_por) : ''}</div>
           </div>
         </div>
 
@@ -5656,8 +5670,11 @@ async function delUsuario(id) {
 async function resetarSenha(id, username) {
   const nova = prompt(`Nova senha para @${username}:`);
   if (!nova) return;
-  await api('PUT',`/api/usuarios/${id}/senha`,{senha:nova});
-  toast('Senha atualizada.','ok');
+  if (nova.length < 12 || nova.length > 256) { toast('A senha deve ter de 12 a 256 caracteres.','warn'); return; }
+  try {
+    await api('PUT',`/api/usuarios/${id}/senha`,{senha:nova});
+    toast('Senha atualizada.','ok');
+  } catch(e) { toast(e.erro||'Erro ao atualizar a senha.','err'); }
 }
 
 // ── Colaboradores ─────────────────────────────────────────────

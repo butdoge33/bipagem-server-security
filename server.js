@@ -3,6 +3,7 @@ const { WebSocketServer } = require('ws');
 const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
+const tls = require('tls');
 const { promisify } = require('util');
 const { rateLimit } = require('express-rate-limit');
 const { Pool } = require('pg');
@@ -20,7 +21,7 @@ const cookieOptions = {
 };
 const scrypt = promisify(crypto.scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: 'draft-7', legacyHeaders: false,
+const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, skipSuccessfulRequests: true, standardHeaders: 'draft-7', legacyHeaders: false,
   message: { erro: 'Muitas tentativas. Tente novamente mais tarde.' } });
 if (process.env.TRUST_PROXY_HOPS || process.env.RAILWAY_ENVIRONMENT) {
   const hops = Number(process.env.TRUST_PROXY_HOPS || 1);
@@ -34,10 +35,29 @@ const databaseUrl = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL)
 if (databaseUrl) {
   for (const key of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) databaseUrl.searchParams.delete(key);
 }
+// DATABASE_SSL: verify (padrão), no-verify (criptografa sem validar o certificado) ou disable.
+function opcoesSslBanco() {
+  if (!databaseUrl) return false;
+  const modo = (process.env.DATABASE_SSL || 'verify').trim().toLowerCase();
+  if (modo === 'disable') return false;
+  if (modo === 'no-verify') {
+    console.warn('⚠ DATABASE_SSL=no-verify: a conexão com o PostgreSQL é criptografada, mas o certificado não é validado.');
+    return { rejectUnauthorized: false };
+  }
+  if (modo !== 'verify') throw new Error('DATABASE_SSL deve ser verify, no-verify ou disable.');
+  const ssl = { rejectUnauthorized: true, ca: process.env.DATABASE_CA || undefined };
+  // O pg sempre define servername como o host da URL. Quando o certificado do
+  // servidor foi emitido para outro nome (ex.: localhost na imagem Postgres do
+  // Railway), DATABASE_SSL_SERVERNAME indica o nome a validar.
+  const nome = (process.env.DATABASE_SSL_SERVERNAME || '').trim();
+  if (nome) ssl.checkServerIdentity = (_host, cert) => tls.checkServerIdentity(nome, cert);
+  return ssl;
+}
+
 const pool = new Pool({
   connectionString: databaseUrl?.href,
   connectionTimeoutMillis: 5000,
-  ssl: process.env.DATABASE_URL ? { rejectUnauthorized: true, ca: process.env.DATABASE_CA || undefined } : false
+  ssl: opcoesSslBanco()
 });
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -1785,7 +1805,7 @@ app.get('/api/metas/:mes', autenticar, async (req, res) => {
 });
 
 // Definir meta de um mês (upsert)
-app.put('/api/metas/:mes', autenticar, async (req, res) => {
+app.put('/api/metas/:mes', autenticar, apenasAdmin, async (req, res) => {
   try {
     const mes = req.params.mes;
     const meta = parseInt(req.body.meta_global);
@@ -1858,7 +1878,7 @@ app.get('/api/fechamento/:mes/pendentes', autenticar, async (req, res) => {
 });
 
 // Dump completo do mês (pra gerar Excel no front)
-app.get('/api/fechamento/:mes/dados', autenticar, async (req, res) => {
+app.get('/api/fechamento/:mes/dados', autenticar, apenasAdmin, async (req, res) => {
   try {
     const mes = req.params.mes;
     if (!/^\d{4}-\d{2}$/.test(mes)) return res.status(400).json({ erro: 'Mês inválido.' });

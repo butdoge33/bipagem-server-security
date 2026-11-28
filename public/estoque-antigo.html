@@ -615,11 +615,22 @@ async function verificarToken(){
   catch(e){return false;}
 }
 
+// 'ok', 'expirada' (401) ou 'offline' (servidor fora do ar, deploy em andamento etc.)
+async function statusSessao(){
+  try{
+    const r=await fetch('/api/me');
+    if(r.status===401) return 'expirada';
+    if(!r.ok) return 'offline';
+    usuarioLogado=await r.json();
+    return 'ok';
+  }catch(e){return 'offline';}
+}
+
 function connectWS(){
   const proto=location.protocol==='https:'?'wss':'ws';
   ws=new WebSocket(`${proto}://${location.host}/ws`);
   ws.onopen=()=>document.getElementById('ws-dot').classList.add('on');
-  ws.onclose=()=>{document.getElementById('ws-dot').classList.remove('on');setTimeout(async () => { if (await verificarToken()) connectWS(); else location.reload(); },3000);};
+  ws.onclose=()=>{document.getElementById('ws-dot').classList.remove('on');setTimeout(async () => { if (await statusSessao()==='expirada') location.reload(); else connectWS(); },3000);};
   ws.onerror=()=>ws.close();
   ws.onmessage=(e)=>{
     const {event,data}=JSON.parse(e.data);
